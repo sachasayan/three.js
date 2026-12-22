@@ -31,12 +31,15 @@
 			<div id="contentWrapper">
 
 				<div id="inputWrapper">
-					<input placeholder="" type="text" id="filterInput" autocorrect="off" autocapitalize="off" spellcheck="false" />
-					<div id="clearSearchButton"></div>
+					<input aria-label="Search examples" placeholder="" type="text" id="filterInput" autocorrect="off" autocapitalize="off" spellcheck="false" />
+					<button id="clearSearchButton" aria-label="Clear search"></button>
+					<button id="previewsToggler" aria-label="Large thumbnails" aria-pressed="true" title="Toggle thumbnail size">
+						<img src="./files/thumbnails.svg" width="20" height="20" alt="" />
+					</button>
 				</div>
 
-				<div id="content">
-					<img id="previewsToggler" src="./files/thumbnails.svg" width="20" height="20" />
+				<div id="content" class="exampleTree">
+					<p id="noResults" class="hidden" role="status">No matching examples</p>
 				</div>
 			</div>
 
@@ -63,6 +66,7 @@
 		const fragment = document.createDocumentFragment();
 
 		let selected = null;
+		let searchState = null;
 
 		init();
 
@@ -75,24 +79,7 @@
 
 			for ( const key in files ) {
 
-				const category = files[ key ];
-
-				const header = document.createElement( 'h2' );
-				header.textContent = key;
-				header.setAttribute( 'data-category', key );
-				fragment.appendChild( header );
-
-				for ( let i = 0; i < category.length; i ++ ) {
-
-					const file = category[ i ];
-
-					const link = createLink( file, tags[ file ] );
-					fragment.appendChild( link );
-
-					links[ file ] = link;
-					validRedirects.set( file, file + '.html' );
-
-				}
+				fragment.appendChild( createGroup( key, files[ key ], tags ) );
 
 			}
 
@@ -107,7 +94,7 @@
 				if ( validRedirects.has( file ) === true ) {
 
 					selectFile( file );
-					updateLinkScroll();
+					revealExample( file );
 					viewer.src = validRedirects.get( file );
 					viewer.style.display = 'unset';
 
@@ -137,6 +124,8 @@
 				updateFilter( files, tags );
 
 			}
+
+			updateLinkScroll();
 
 			// Events
 
@@ -189,13 +178,110 @@
 			previewsToggler.onclick = function ( event ) {
 
 				event.preventDefault();
-				content.classList.toggle( 'minimal' );
+				const minimal = content.classList.toggle( 'minimal' );
+				previewsToggler.setAttribute( 'aria-pressed', ! minimal );
+				updateLinkScroll();
 
 			};
 
 		}
 
-		function createLink( file, tags ) {
+		function createGroup( name, files, tags, depth = 1, level = 0 ) {
+
+			// Group by the next part of the filename, preserving catalog order.
+
+			const topics = new Map();
+
+			for ( const file of files ) {
+
+				const topic = file.split( '_' )[ depth ];
+				if ( ! topics.has( topic ) ) topics.set( topic, [] );
+				topics.get( topic ).push( file );
+
+			}
+
+			// Merge common prefixes without adding an extra disclosure level.
+
+			if ( files.length > 1 && topics.size === 1 && ! topics.has( undefined ) ) {
+
+				const prefix = topics.keys().next().value;
+				if ( ! name.endsWith( ' / ' + prefix ) ) name += ' / ' + prefix;
+
+				return createGroup( name, files, tags, depth + 1, level );
+
+			}
+
+			const group = document.createElement( 'details' );
+			const summary = document.createElement( 'summary' );
+			const total = document.createElement( 'span' );
+
+			summary.textContent = name;
+			group.style.setProperty( '--level', level );
+			total.textContent = files.length;
+			summary.appendChild( total );
+			group.appendChild( summary );
+
+			summary.addEventListener( 'click', function () {
+
+				if ( ! group.open ) return;
+
+				requestAnimationFrame( () => summary.scrollIntoView( { block: 'nearest' } ) );
+
+			} );
+
+			const standalone = [];
+
+			for ( const [ topic, examples ] of topics ) {
+
+				if ( examples.length > 1 && topic !== undefined ) {
+
+					group.appendChild( createGroup( topic, examples, tags, depth + 1, level + 1 ) );
+
+				} else {
+
+					standalone.push( examples[ 0 ] );
+
+				}
+
+			}
+
+			// Only add an "other" branch when examples and folders share a level.
+
+			if ( standalone.length > 0 && standalone.length < files.length ) {
+
+				group.appendChild( createGroup( 'other', standalone, tags, depth, level + 1 ) );
+				return group;
+
+			}
+
+			for ( const file of standalone ) {
+
+				const link = createLink( file, tags[ file ], depth );
+				group.appendChild( link );
+
+				links[ file ] = link;
+				validRedirects.set( file, file + '.html' );
+
+			}
+
+			return group;
+
+		}
+
+		function revealExample( file ) {
+
+			let group = links[ file ].closest( 'details' );
+
+			while ( group ) {
+
+				group.open = true;
+				group = group.parentElement.closest( 'details' );
+
+			}
+
+		}
+
+		function createLink( file, tags, depth ) {
 
 			const community = Array.isArray( tags ) && tags.includes( 'community' ) ? '<span class="tag">community</span>' : '';
 
@@ -214,7 +300,7 @@
 							<img src="screenshots/${ file }.jpg" loading="lazy" width="400" />
 							${ community }
 						</div>
-						<div class="title">${ getName( file ) }</div>
+						<div class="title">${ getName( file, depth ) }</div>
 					</a>
 				</div>
 			`;
@@ -247,6 +333,8 @@
 
 			selected = file;
 
+			if ( searchState !== null ) searchState.reveal = true;
+
 			// Reveal "View source" button and set attributes to this example
 			viewSrcButton.style.display = '';
 			viewSrcButton.href = 'https://github.com/mrdoob/three.js/blob/master/examples/' + selected + '.html';
@@ -269,9 +357,23 @@
 
 			if ( v !== '' ) {
 
-				window.history.replaceState( {}, '', '?q=' + v + window.location.hash );
+				// Save the position before filtering can shorten the list.
+
+				if ( searchState === null ) {
+
+					searchState = {
+						groups: new Set( content.querySelectorAll( 'details[open]' ) ),
+						scrollTop: content.scrollTop,
+						reveal: false
+					};
+
+				}
+
+				window.history.replaceState( {}, '', '?q=' + encodeURIComponent( v ) + window.location.hash );
 
 			} else {
+
+				if ( searchState === null ) return;
 
 				window.history.replaceState( {}, '', window.location.pathname + window.location.hash );
 
@@ -291,7 +393,7 @@
 
 			}
 
-			layoutList( files );
+			layoutList( v !== '' );
 
 		}
 
@@ -313,62 +415,48 @@
 
 		}
 
-		function getName( file ) {
+		function getName( file, depth = 1 ) {
 
 			const name = file.split( '_' );
-			name.shift();
-			return name.join( ' / ' );
+
+			// A branch can also have a demo of its own, e.g. webgl_loader_gltf.
+
+			return name.slice( Math.min( depth, name.length - 1 ) ).join( ' / ' );
 
 		}
 
-		function layoutList( files ) {
+		function layoutList( searching ) {
 
-			for ( const key in files ) {
+			for ( const group of content.querySelectorAll( 'details' ) ) {
 
-				let collapsed = true;
+				const count = group.querySelectorAll( '.card:not(.hidden)' ).length;
+				group.classList.toggle( 'hidden', count === 0 );
+				group.querySelector( 'summary span' ).textContent = count;
 
-				const section = files[ key ];
-
-				for ( let i = 0; i < section.length; i ++ ) {
-
-					const file = section[ i ];
-
-					if ( links[ file ].classList.contains( 'hidden' ) === false ) {
-
-						collapsed = false;
-						break;
-
-					}
-
-				}
-
-				const element = document.querySelector( 'h2[data-category="' + key + '"]' );
-
-				if ( collapsed ) {
-
-					element.classList.add( 'hidden' );
-
-				} else {
-
-					element.classList.remove( 'hidden' );
-
-				}
+				group.open = searching ? count > 0 : searchState.groups.has( group );
 
 			}
+
+			const hasResults = content.querySelector( '.card:not(.hidden)' ) !== null;
+			document.getElementById( 'noResults' ).classList.toggle( 'hidden', hasResults );
+
+			content.scrollTop = searching ? 0 : searchState.scrollTop;
+			if ( searching ) return;
+
+			if ( searchState.reveal ) {
+
+				revealExample( selected );
+				updateLinkScroll();
+
+			}
+
+			searchState = null;
 
 		}
 
 		function extractQuery() {
 
-			const search = window.location.search;
-
-			if ( search.indexOf( '?q=' ) !== - 1 ) {
-
-				return decodeURI( search.slice( 3 ) );
-
-			}
-
-			return '';
+			return new URLSearchParams( window.location.search ).get( 'q' ) || '';
 
 		}
 
@@ -385,7 +473,7 @@
 			if ( selected !== null ) {
 
 				const link = links[ selected ];
-				content.scrollTop = link.offsetTop - content.offsetTop - ( content.clientHeight - link.offsetHeight ) / 2;
+				if ( link.getClientRects().length > 0 ) link.scrollIntoView( { block: 'center' } );
 
 			}
 
