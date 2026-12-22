@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<title>Grouped orphans · three.js examples prototype</title>
+		<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+		<meta property="og:title" content="Grouped orphans · three.js examples prototype">
+		<meta property="og:type" content="website">
+		<meta property="og:url" content="https://sachasayan.github.io/three.js/grouped/">
+		<meta property="og:image" content="https://threejs.org/files/og_image.jpg">
+		<link rel="shortcut icon" href="../files/favicon_white.ico" media="(prefers-color-scheme: dark)"/>
+		<link rel="shortcut icon" href="../files/favicon.ico" media="(prefers-color-scheme: light)" />
+		<link rel="stylesheet" type="text/css" href="./main.css">
+	</head>
+	<body>
+
+		<div id="panel">
+
+			<div id="header" translate="no">
+				<h1><a href="https://threejs.org">three.js</a></h1>
+
+				<div id="sections">
+					<span class="selected">examples</span>
+				</div>
+
+				<div id="expandButton"></div>
+			</div>
+
+			<div id="panelScrim"></div>
+
+			<div id="contentWrapper">
+
+				<div id="inputWrapper">
+					<input aria-label="Search examples" placeholder="" type="text" id="filterInput" autocorrect="off" autocapitalize="off" spellcheck="false" />
+					<button id="clearSearchButton" aria-label="Clear search"></button>
+					<button id="previewsToggler" aria-label="Large thumbnails" aria-pressed="true" title="Toggle thumbnail size">
+						<img src="../files/thumbnails.svg" width="20" height="20" alt="" />
+					</button>
+				</div>
+
+				<div id="content" class="exampleTree">
+					<p id="noResults" class="hidden" role="status">No matching examples</p>
+				</div>
+			</div>
+
+		</div>
+
+		<iframe id="viewer" name="viewer" allow="fullscreen; xr-spatial-tracking;"></iframe>
+
+		<a id="button" target="_blank"><img src="../files/ic_code_black_24dp.svg"></a>
+
+		<script>
+
+		const panel = document.getElementById( 'panel' );
+		const content = document.getElementById( 'content' );
+		const viewer = document.getElementById( 'viewer' );
+		const filterInput = document.getElementById( 'filterInput' );
+		const clearSearchButton = document.getElementById( 'clearSearchButton' );
+		const expandButton = document.getElementById( 'expandButton' );
+		const viewSrcButton = document.getElementById( 'button' );
+		const panelScrim = document.getElementById( 'panelScrim' );
+		const previewsToggler = document.getElementById( 'previewsToggler' );
+
+		const links = {};
+		const validRedirects = new Map();
+		const fragment = document.createDocumentFragment();
+
+		let selected = null;
+		let searchState = null;
+
+		if ( ! location.hash && ! location.search ) history.replaceState( null, '', '#webgl_animation_keyframes' );
+
+		init();
+
+		async function init() {
+
+			viewSrcButton.style.display = 'none';
+
+			const files = await ( await fetch( '../files.json' ) ).json();
+			const tags = await ( await fetch( '../tags.json' ) ).json();
+
+			for ( const key in files ) {
+
+				fragment.appendChild( createGroup( key, files[ key ], tags ) );
+
+			}
+
+			content.appendChild( fragment );
+
+			if ( window.location.hash !== '' ) {
+
+				const file = window.location.hash.substring( 1 );
+
+				// use a predefined map of redirects to avoid untrusted URL redirection due to user-provided value
+
+				if ( validRedirects.has( file ) === true ) {
+
+					selectFile( file );
+					revealExample( file );
+					viewer.src = validRedirects.get( file );
+					viewer.style.display = 'unset';
+
+				}
+
+			}
+
+			if ( selected === null ) {
+
+				panel.classList.add( 'open' );
+
+			}
+
+			if ( viewer.src === '' ) {
+
+				viewer.srcdoc = document.getElementById( 'PlaceholderHTML' ).innerHTML;
+				viewer.style.display = 'unset';
+
+			}
+
+			filterInput.value = extractQuery();
+
+			if ( filterInput.value !== '' ) {
+
+				panel.classList.add( 'searchFocused' );
+
+				updateFilter( files, tags );
+
+			}
+
+			updateLinkScroll();
+
+			// Events
+
+			filterInput.onfocus = function ( ) {
+
+				panel.classList.add( 'searchFocused' );
+
+			};
+
+			filterInput.onblur = function ( ) {
+
+				if ( filterInput.value === '' ) {
+
+					panel.classList.remove( 'searchFocused' );
+
+				}
+
+			};
+
+			clearSearchButton.onclick = function ( ) {
+
+				filterInput.value = '';
+				updateFilter( files, tags );
+				filterInput.focus();
+
+			};
+
+			filterInput.addEventListener( 'input', function () {
+
+				updateFilter( files, tags );
+
+			} );
+
+
+			expandButton.addEventListener( 'click', function ( event ) {
+
+				event.preventDefault();
+				panel.classList.toggle( 'open' );
+				updateLinkScroll();
+
+			} );
+
+			panelScrim.onclick = function ( event ) {
+
+				event.preventDefault();
+				panel.classList.toggle( 'open' );
+
+			};
+
+			previewsToggler.onclick = function ( event ) {
+
+				event.preventDefault();
+				const minimal = content.classList.toggle( 'minimal' );
+				previewsToggler.setAttribute( 'aria-pressed', ! minimal );
+				updateLinkScroll();
+
+			};
+
+		}
+
+		function createGroup( name, files, tags, depth = 1, level = 0 ) {
+
+			// Group by the next part of the filename, preserving catalog order.
+
+			const topics = new Map();
+
+			for ( const file of files ) {
+
+				const topic = file.split( '_' )[ depth ];
+				if ( ! topics.has( topic ) ) topics.set( topic, [] );
+				topics.get( topic ).push( file );
+
+			}
+
+			// Merge common prefixes without adding an extra disclosure level.
+
+			if ( files.length > 1 && topics.size === 1 && ! topics.has( undefined ) ) {
+
+				const prefix = topics.keys().next().value;
+				if ( ! name.endsWith( ' / ' + prefix ) ) name += ' / ' + prefix;
+
+				return createGroup( name, files, tags, depth + 1, level );
+
+			}
+
+			const group = document.createElement( 'details' );
+			const summary = document.createElement( 'summary' );
+			const total = document.createElement( 'span' );
+
+			summary.textContent = name;
+			group.style.setProperty( '--level', level );
+			total.textContent = files.length;
+			summary.appendChild( total );
+			group.appendChild( summary );
+
+			summary.addEventListener( 'click', function () {
+
+				if ( ! group.open ) return;
+
+				requestAnimationFrame( () => summary.scrollIntoView( { block: 'nearest' } ) );
+
+			} );
+
+			const standalone = [];
+
+			for ( const [ topic, examples ] of topics ) {
+
+				if ( examples.length > 1 && topic !== undefined ) {
+
+					group.appendChild( createGroup( topic, examples, tags, depth + 1, level + 1 ) );
+
+				} else {
+
+					standalone.push( examples[ 0 ] );
+
+				}
+
+			}
+
+			// Only add an "other" branch when examples and folders share a level.
+
+			if ( standalone.length > 0 && standalone.length < files.length ) {
+
+				group.appendChild( createGroup( 'other', standalone, tags, depth, level + 1 ) );
+				return group;
+
+			}
+
+			for ( const file of standalone ) {
+
+				const link = createLink( file, tags[ file ], depth );
+				group.appendChild( link );
+
+				links[ file ] = link;
+				validRedirects.set( file, 'https://threejs.org/examples/' + file + '.html' );
+
+			}
+
+			return group;
+
+		}
+
+		function revealExample( file ) {
+
+			let group = links[ file ].closest( 'details' );
+
+			while ( group ) {
+
+				group.open = true;
+				group = group.parentElement.closest( 'details' );
+
+			}
+
+		}
+
+		function createLink( file, tags, depth ) {
+
+			const community = Array.isArray( tags ) && tags.includes( 'community' ) ? '<span class="tag">community</span>' : '';
+
+			let href = 'https://threejs.org/examples/' + file + '.html';
+
+			if ( file === 'css3d_mixed' ) {
+
+				href += `?${ new Date().getTime() }`;
+
+			}
+
+			const template = `
+				<div class="card">
+					<a href="${ href }" target="viewer">
+						<div class="cover">
+							<img src="https://threejs.org/examples/screenshots/${ file }.jpg" loading="lazy" width="400" />
+							${ community }
+						</div>
+						<div class="title">${ getName( file, depth ) }</div>
+					</a>
+				</div>
+			`;
+
+			const link = createElementFromHTML( template );
+
+			link.querySelector( 'a[target="viewer"]' ).addEventListener( 'click', function ( event ) {
+
+				if ( event.button !== 0 || event.ctrlKey || event.altKey || event.metaKey ) return;
+
+				selectFile( file );
+
+			} );
+
+			return link;
+
+		}
+
+		function selectFile( file ) {
+
+			if ( selected !== null ) links[ selected ].classList.remove( 'selected' );
+
+			links[ file ].classList.add( 'selected' );
+
+			window.location.hash = file;
+			viewer.focus();
+			viewer.style.display = 'unset';
+
+			panel.classList.remove( 'open' );
+
+			selected = file;
+
+			if ( searchState !== null ) searchState.reveal = true;
+
+			// Reveal "View source" button and set attributes to this example
+			viewSrcButton.style.display = '';
+			viewSrcButton.href = 'https://github.com/mrdoob/three.js/blob/master/examples/' + selected + '.html';
+			viewSrcButton.title = 'View source code for ' + getName( selected ) + ' on GitHub';
+
+		}
+
+		function escapeRegExp( string ) {
+
+			string = string.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' ); // https://stackoverflow.com/a/6969486/5250847
+
+			return '(?=.*' + string.split( ' ' ).join( ')(?=.*' ) + ')'; // match all words, in any order
+
+		}
+
+		function updateFilter( files, tags ) {
+
+			let v = filterInput.value.trim();
+			v = v.replace( /[\s_]+/gi, ' ' ); // replace multiple whitespaces or underscores with a single one
+
+			if ( v !== '' ) {
+
+				// Save the position before filtering can shorten the list.
+
+				if ( searchState === null ) {
+
+					searchState = {
+						groups: new Set( content.querySelectorAll( 'details[open]' ) ),
+						scrollTop: content.scrollTop,
+						reveal: false
+					};
+
+				}
+
+				window.history.replaceState( {}, '', '?q=' + encodeURIComponent( v ) + window.location.hash );
+
+			} else {
+
+				if ( searchState === null ) return;
+
+				window.history.replaceState( {}, '', window.location.pathname + window.location.hash );
+
+			}
+
+			const exp = new RegExp( escapeRegExp( v ), 'gi' );
+
+			for ( const key in files ) {
+
+				const section = files[ key ];
+
+				for ( let i = 0; i < section.length; i ++ ) {
+
+					filterExample( section[ i ], exp, tags );
+
+				}
+
+			}
+
+			layoutList( v !== '' );
+
+		}
+
+		function filterExample( file, exp, tags ) {
+
+			const link = links[ file ];
+			if ( file in tags ) file += ' ' + tags[ file ].join( ' ' );
+			const res = file.replace( /_+/g, ' ' ).match( exp );
+
+			if ( res && res.length > 0 ) {
+
+				link.classList.remove( 'hidden' );
+
+			} else {
+
+				link.classList.add( 'hidden' );
+
+			}
+
+		}
+
+		function getName( file, depth = 1 ) {
+
+			const name = file.split( '_' );
+
+			// A branch can also have a demo of its own, e.g. webgl_loader_gltf.
+
+			return name.slice( Math.min( depth, name.length - 1 ) ).join( ' / ' );
+
+		}
+
+		function layoutList( searching ) {
+
+			for ( const group of content.querySelectorAll( 'details' ) ) {
+
+				const count = group.querySelectorAll( '.card:not(.hidden)' ).length;
+				group.classList.toggle( 'hidden', count === 0 );
+				group.querySelector( 'summary span' ).textContent = count;
+
+				group.open = searching ? count > 0 : searchState.groups.has( group );
+
+			}
+
+			const hasResults = content.querySelector( '.card:not(.hidden)' ) !== null;
+			document.getElementById( 'noResults' ).classList.toggle( 'hidden', hasResults );
+
+			content.scrollTop = searching ? 0 : searchState.scrollTop;
+			if ( searching ) return;
+
+			if ( searchState.reveal ) {
+
+				revealExample( selected );
+				updateLinkScroll();
+
+			}
+
+			searchState = null;
+
+		}
+
+		function extractQuery() {
+
+			return new URLSearchParams( window.location.search ).get( 'q' ) || '';
+
+		}
+
+		function createElementFromHTML( htmlString ) {
+
+			const div = document.createElement( 'div' );
+			div.innerHTML = htmlString.trim();
+			return div.firstChild;
+
+		}
+
+		function updateLinkScroll() {
+
+			if ( selected !== null ) {
+
+				const link = links[ selected ];
+				if ( link.getClientRects().length > 0 ) link.scrollIntoView( { block: 'center' } );
+
+			}
+
+		}
+
+		</script>
+		<template id="PlaceholderHTML">
+			<!DOCTYPE html>
+				<html lang="en">
+					<head>
+						<meta charset="utf-8">
+						<title>three.js examples</title>
+						<meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+						<link rel="stylesheet" type="text/css" href="./main.css">
+						<style>
+						html, body {
+							height: 100%;
+						}
+						body {
+							height: 100%;
+							display: flex;
+							align-items: center;
+							justify-content: center;
+							user-select: none;
+						}
+						</style>
+					</head>
+					<body>
+						Select an example from the sidebar
+					</body>
+				</html>
+		</template>
+	</body>
+</html>
