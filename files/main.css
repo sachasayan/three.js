@@ -393,28 +393,27 @@ hr {
 			display: none !important;
 		}
 
-		#panel #content #previewsToggler {
-			cursor: pointer;
-			float: right;
-			margin-top: 18px;
-			margin-bottom: -18px;
-			opacity: 0.25;
-		}
-
-		#panel #content.minimal .card {
-			background-color: transparent;
-			margin-bottom: 4px;
-		}
-
-		#panel #content.minimal .cover {
-			display: none;
-		}
-
-		#panel #content.minimal .title {
+		#panel button#clearSearchButton,
+		#panel #previewsToggler {
+			border: none;
 			padding: 0;
+			flex-shrink: 0;
 		}
 
-		#panel #content.minimal #previewsToggler {
+		#panel #previewsToggler {
+			cursor: pointer;
+			background: transparent;
+			width: var(--header-height);
+			height: var(--header-height);
+			opacity: .45;
+		}
+
+		#previewsToggler img {
+			vertical-align: middle;
+		}
+
+		#panel #previewsToggler:hover,
+		#panel #previewsToggler[aria-pressed="false"] {
 			opacity: 1;
 		}
 
@@ -600,6 +599,128 @@ iframe#viewer {
 	border-radius: 2px;
 	font-size: calc(var(--font-size) - 2px);
 	line-height: calc(var(--line-height) - 6px);
+}
+
+/* examples */
+
+.exampleTree {
+	--category-height: 42px;
+	--topic-height: 34px;
+}
+
+.exampleTree > details {
+	border-bottom: var(--border-style);
+}
+
+.exampleTree summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: var(--category-height);
+	padding: 6px 0;
+	color: var(--color-blue);
+	font-weight: 500;
+	cursor: pointer;
+	list-style: none;
+	user-select: none;
+}
+
+.exampleTree summary::-webkit-details-marker {
+	display: none;
+}
+
+.exampleTree summary::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	flex-shrink: 0;
+	margin: 0 2px;
+	border: solid currentColor;
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(-45deg);
+}
+
+.exampleTree details[open] > summary::before {
+	transform: rotate(45deg);
+}
+
+.exampleTree summary span {
+	margin-left: auto;
+	color: var(--text-color);
+	opacity: .85;
+	font-size: .85rem;
+	font-weight: 400;
+}
+
+.exampleTree .card .title {
+	overflow-wrap: anywhere;
+}
+
+.exampleTree .card:first-of-type {
+	margin-top: 4px;
+}
+
+.exampleTree details {
+	--offset: calc(var(--category-height) + var(--level) * var(--topic-height));
+}
+
+.exampleTree .card a {
+	scroll-margin-top: calc(var(--offset) + 4px);
+}
+
+.exampleTree details details > summary {
+	--top: calc(var(--offset) - var(--topic-height));
+	scroll-margin-top: var(--top);
+	color: var(--text-color);
+	min-height: var(--topic-height);
+	padding: 3px 0;
+	font-weight: 400;
+}
+
+.exampleTree summary:hover span,
+.exampleTree details details > summary:hover,
+.exampleTree details details[open] > summary {
+	color: var(--color-blue);
+}
+
+.exampleTree.minimal .card {
+	background: none;
+	padding: 0;
+	margin-block: 4px;
+}
+
+.exampleTree.minimal .card a {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 30px;
+}
+
+.exampleTree.minimal .card .cover {
+	flex: 0 0 40px;
+	padding-bottom: 24px;
+	border-radius: 2px;
+}
+
+.exampleTree.minimal .card .tag {
+	display: none;
+}
+
+.exampleTree.minimal .card .title {
+	padding: 0;
+	font-weight: 400;
+}
+
+.exampleTree details details,
+.exampleTree details details .card {
+	margin-left: 16px;
+}
+
+.exampleTree details[open] > summary {
+	position: sticky;
+	top: var(--top, 0px);
+	z-index: calc(100 - var(--level));
+	background-color: var(--background-color);
 }
 
 /* mobile */
